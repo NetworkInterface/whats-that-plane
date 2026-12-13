@@ -140,6 +140,10 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
                 flightradar_link = f"https://www.flightradar24.com/{fr24_id}"
             elif callsign:
                 flightradar_link = f"https://www.flightradar24.com/{callsign}/{fr24_id}"
+            elif flight_number:
+                flightradar_link = f"https://www.flightradar24.com/{flight_number}/{fr24_id}"
+            else:
+                flightradar_link = f"https://www.flightradar24.com/{fr24_id}"
 
         # Flight time data
         scheduled_departure = dpath.util.get(flight, TIME_SCHEDULED_DEPARTURE, default=None)

@@ -538,7 +538,10 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                         flight_details['ground_speed_kts'] = 0
                         flight_details['ground_speed'] = 0
 
-                    flight_details['callsign'] = flight.callsign
+                    if flight.callsign:
+                        flight_details['callsign'] = flight.callsign
+                    elif 'callsign' not in flight_details:
+                        flight_details['callsign'] = ''
 
                     if 'trail' not in flight_details:
                         flight_details['trail'] = []
@@ -592,7 +595,8 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                                 dpath.util.new(flight_details, 'aircraft/registration', reg)
 
                     dpath.util.new(flight_details, 'identification/id', flight.id)
-                    dpath.util.new(flight_details, 'identification/callsign', flight.callsign)
+                    if flight.callsign:
+                        dpath.util.new(flight_details, 'identification/callsign', flight.callsign)
 
                     flight_type = getattr(flight, 'aircraft_type', None) or getattr(flight, 'aircraft_code', None)
                     if flight_type and not dpath.util.get(flight_details, 'aircraft/model/code', default=None):
