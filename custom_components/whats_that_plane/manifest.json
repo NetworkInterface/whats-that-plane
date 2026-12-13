@@ -2,9 +2,9 @@
     "domain": "whats_that_plane",
     "name": "What's that plane?!",
     "config_flow": true,
-    "documentation": "https://github.com/8bither0/whats-that-plane",
-    "issue_tracker": "https://github.com/8bither0/whats-that-plane/issues",
-    "codeowners": ["@8bither0"],
+    "documentation": "https://github.com/NetworkInterface/whats-that-plane",
+    "issue_tracker": "https://github.com/NetworkInterface/whats-that-plane/issues",
+    "codeowners": ["@NetworkInterface"],
     "requirements": [
       "FlightRadarAPI>=1.6.1",
       "dpath==2.2.0",

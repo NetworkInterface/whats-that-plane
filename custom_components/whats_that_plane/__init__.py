@@ -321,7 +321,7 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
             return {}
         try:
             url = f"https://api.planespotters.net/pub/photos/hex/{hex_code.strip().lower()}"
-            headers = {"User-Agent": "WhatsThatPlaneHA/1.0 (https://github.com/8bither0/whats-that-plane)"}
+            headers = {"User-Agent": "WhatsThatPlaneHA/1.0 (https://github.com/NetworkInterface/whats-that-plane)"}
             session = async_get_clientsession(self.hass)
             
             async with session.get(url, headers=headers, timeout=10) as response:

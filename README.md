@@ -13,7 +13,7 @@ The flight data is pulled using the unofficial SDK for FlightRadar24; [FlightRad
 
 The exposed sensor information can be used to create interesting dashboard cards such as the example markdown card below:
 
-![Example card](https://raw.githubusercontent.com/8bither0/whats-that-plane/main/example.jpg)
+![Example card](https://raw.githubusercontent.com/NetworkInterface/whats-that-plane/main/example.jpg)
 
 See [Adding visible flight information card to your dashboard](#Adding-visible-flight-information-card-to-your-dashboard) below for the template code to add this card to your own dashboard.
 
@@ -198,7 +198,7 @@ This section basically clones the existing card but only shows it for historic f
 
 **N.B.** It's important to note that when a plane leaves your defined FOV cone, its flight information will stop updating as the integration stops tracking the flight at this point. Stats are correct up to the moment the flight leaves the FOV cone, at which point the data is frozen.
 
-![Example history](https://raw.githubusercontent.com/8bither0/whats-that-plane/main/example_history.jpg)
+![Example history](https://raw.githubusercontent.com/NetworkInterface/whats-that-plane/main/example_history.jpg)
 
 > If you haven't changed the default name of the sensor, you should simply be able to copy and paste the code below and it should work with no changes required. Otherwise, please find and replace your sensor name before pasting (Default: `sensor.visible_flights`):
 
@@ -317,7 +317,7 @@ content: >-
 > - **Is this a commercial project?:** `No — personal, hobby, academic, or a non-profit`
 > - **Roughly how many map loads a month do you expect?:** `Under 10,000`
 > - **Which basemap tiles do you use?:** `Raster (PNG tiles)`
-> - **What are you building?:** `Home Assistant integration to visualise overhead flights from a specific location: https://github.com/8bither0/whats-that-plane`
+> - **What are you building?:** `Home Assistant integration to visualise overhead flights from a specific location: https://github.com/NetworkInterface/whats-that-plane`
 >
 > Once you receive your API key, add it to the `carto_api_key` setting in the integration configuration options. You should complete this before proceeding with additional map card configuration.
 
@@ -350,7 +350,7 @@ grid_options:
 
 > 💡 **TIP**: To make the initial configuration process easier, you can use the map card to easily visualise your FOV cone settings.
 >
-> ![Example map](https://raw.githubusercontent.com/8bither0/whats-that-plane/main/example_map.jpg)
+> ![Example map](https://raw.githubusercontent.com/NetworkInterface/whats-that-plane/main/example_map.jpg)
 >
 > Once the map card is added to your dashboard, simply change your configuration settings then refer back to the dashboard card to view how your edits change the FOV cone **(you will need to refresh your dashboard page to force an update due to caching)**.
 
@@ -360,4 +360,4 @@ grid_options:
 This was a fun little weekend project and I'm unlikely to actively support this. However, if you encounter any issues or have questions, please open an [issue](https://github.com/NetworkInterface/whats-that-plane/issues) on GitHub and I will review if/when I'm able to.
 
 ## License
-This project is licensed under the MIT License. See the [LICENSE](https://github.com/8bither0/whats-that-plane/blob/main/LICENSE) file for details.
+This project is licensed under the MIT License. See the [LICENSE](https://github.com/NetworkInterface/whats-that-plane/blob/main/LICENSE) file for details.
