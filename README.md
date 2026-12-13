@@ -1,5 +1,9 @@
 # What's that plane?!
-A Home Assistant integration made for my partner who enjoys looking up flight information, specifically for planes that pass by her office window.
+
+> A fork of [What's that Plane?! by 8bither0](https://github.com/8bither0/whats-that-plane)
+> that adds a local dump1090 mode and pulling images from planespotters.net.
+
+A Home Assistant integration made for looking up flight information.
 
 The unique part about this integration is that it will simulate a cone of vision in a specified direction and only report back flight information within the FOV. This cone of vision acts as the filter for returned flight information rather than an entire circle radius from the defined home position (though this is also still possible by setting your FOV cone to 360°).
 
@@ -15,7 +19,7 @@ See [Adding visible flight information card to your dashboard](#Adding-visible-f
 
 ## Installation
 ### HACS via link (Recommended)
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=8bither0&repository=whats-that-plane&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=NetworkInterface&repository=whats-that-plane&category=integration)
 1. Click the button above to open the integration in Home Assistant Community Store in Home Assistant.
 2. Click `Add`.
 3. Click the `Download` button in the bottom right corner.
@@ -27,7 +31,7 @@ See [Adding visible flight information card to your dashboard](#Adding-visible-f
 ### HACS via custom repositories
 1. Go to the Home Assistant Community Store in Home Assistant.
 2. Click on the kebab icon in the top right corner and choose `Custom repositories`.
-3. In the `Repository` field, enter `https://github.com/8bither0/whats-that-plane` and select `Integration` as the `Type`.
+3. In the `Repository` field, enter `https://github.com/NetworkInterface/whats-that-plane` and select `Integration` as the `Type`.
 4. Click `Add` then close `Custom repositories`.
 5. If you now search HACS for `What's that plane?!` you should see the integration in the repository list. Click on the `What's that plane?!` integration.
 6. Click the `Download` button in the bottom right corner.
@@ -50,12 +54,15 @@ To initially configure the integration, define the information below. This can b
 | Option                              | Required |           Example value           | Description                                                                                                                                                                                                                                                                                                                        |
 | :-------------------                | :------: |:---------------------------------:|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `location_name`                     | ❌       |              `Home`               | A friendly name for your defined coordinates. This will be appended to the integration entry in the format `Visible Flights (Home)`. If empty, the integration entry will simply be called `Visible Flights`. This is useful when defining multiple entries.                                                                       |
+| `data_source`                       | ✅       |          `Flightradar24`          | Choose between `Flightradar24` or local `Dump1090` for flight positions. In `Dump1090` mode, FlightRadar24 is still queried when available to enrich route, airline, and aircraft details.                                                                                                                                         |
+| `dump1090_url`                      | ❌       | `http://192.168.1.50/tar1090/data/aircraft.json` | URL to your local Dump1090/tar1090 `aircraft.json` feed. Required when `data_source` is set to `Dump1090`.                                                                                                                                                                                                                         |
+| `use_planespotters_photos`          | ❌       |              `false`              | When enabled, pulls aircraft photos and photographer credits from [Planespotters.net](https://www.planespotters.net/) using each aircraft's ICAO hex code.                                                                                                                                                                         |
 | `latitude`                          | ✅       |           `51.5285262`            | The latitude of your viewing location. This will default to the coordinates defined in your [homeassistant.local:8123/config/zone](http://homeassistant.local:8123/config/zone).                                                                                                                                                   |
 | `longitude`                         | ✅       |           `-0.2663999`            | The longitude of your viewing location. This will default to the coordinates defined in your [homeassistant.local:8123/config/zone](http://homeassistant.local:8123/config/zone).                                                                                                                                                  |
 | `radius_km`                         | ✅       |                `5`                | The radius distance boundary from your current location. e.g. `5` = 5km                                                                                                                                                                                                                                                            |
 | `facing_direction`                  | ✅       |                `0`                | The degree bearing of the viewing direction. e.g. `0` = North, `90` = East, `180` = South, `270` = West.                                                                                                                                                                                                                           |
 | `fov_cone`                          | ✅       |               `90`                | The number of degrees the field of view cone should be.                                                                                                                                                                                                                                                                            |
-| `update_interval`                   | ✅       |               `10`                | The number of seconds between each poll for flight information.                                                                                                                                                                                                                                                                    |
+| `update_interval`                   | ✅       |               `10`                | The number of seconds between each poll for flight information (minimum `10` seconds to avoid FlightRadar24 rate limiting).                                                                                                                                                                                                        |
 | `filter_flight_altitude_ft_minimum` | ❌       |                `0`                | The minimum flight altitude in feet for flights to be recorded.                                                                                                                                                                                                                                                                    |
 | `filter_flight_altitude_ft_maximum` | ❌       |              `60000`              | The maximum flight altitude in feet for flights to be recorded.                                                                                                                                                                                                                                                                    |
 | `hold_flight_data_seconds`          | ❌       |                `0`                | The total number of seconds to keep a flight's data after it leaves your field of view. This can act as a grace period for when you aren't able to view relevant data before the flight leaves your FOV cone.                                                                                                                      |
@@ -350,7 +357,7 @@ grid_options:
 **N.B.** It's important to note that when a plane leaves your defined FOV cone, its flight information will stop updating as the integration stops tracking the flight at this point. Stats are correct up to the moment the flight leaves the FOV cone, at which point the data is frozen.
 
 ## Support
-This was a fun little weekend project and I'm unlikely to actively support this. However, if you encounter any issues or have questions, please open an [issue](https://github.com/8bither0/whats-that-plane/issues) on GitHub and I will review if/when I'm able to.
+This was a fun little weekend project and I'm unlikely to actively support this. However, if you encounter any issues or have questions, please open an [issue](https://github.com/NetworkInterface/whats-that-plane/issues) on GitHub and I will review if/when I'm able to.
 
 ## License
 This project is licensed under the MIT License. See the [LICENSE](https://github.com/8bither0/whats-that-plane/blob/main/LICENSE) file for details.
