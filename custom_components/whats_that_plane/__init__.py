@@ -2,7 +2,10 @@ import os
 import shutil
 import logging
 import asyncio
+import dataclasses
+import hashlib
 import math
+import re
 import time
 import aiohttp
 import dpath.util
@@ -13,7 +16,11 @@ from homeassistant.core import HomeAssistant, ServiceCall, CoreState, Event
 from homeassistant.const import EVENT_HOMEASSISTANT_START
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from FlightRadar24 import FlightRadar24API
+from FlightRadarAPI import FlightRadar24API
+from FlightRadarAPI.core import Core
+from FlightRadarAPI.entities.flight import Flight
+from FlightRadarAPI.flight_tracker_config import FlightTrackerConfig
+from FlightRadarAPI.request import APIClient
 from geopy.distance import geodesic
 from .const import DOMAIN
 
@@ -32,10 +39,53 @@ class FlightData:
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor"]
+
+# FR24's live feed rate limit, measured 2026-12-07: a burst of ~20 requests, then roughly one request
+# per 8.5 s per IP. One request every 10 s ran 100% clean; every 7 s got 17% 429s; every 3 s, ~60%.
+MIN_UPDATE_INTERVAL_SECONDS = 10
+# FR24 answers too-frequent polling with HTTP 429. Back off exponentially up to this cap.
+MAX_BACKOFF_SECONDS = 300
+# How long to keep serving the last good flight data while FR24 is failing before
+# marking the sensor unavailable. Stops the entity (and the map) flapping on brief blips.
+STALE_DATA_GRACE_SECONDS = 300
+# How many polls to retry fetching details (airline, route, images) for a flight whose first fetch failed.
+DETAILS_MAX_ATTEMPTS = 3
+
+
+def _is_rate_limited(err: Exception) -> bool:
+    response = getattr(err, "response", None)
+    status = getattr(response, "status_code", None)
+    return status == 429 or re.search(r"\b429\b", str(err)) is not None
+
+
 ORIGIN_LATITUDE = 'airport/origin/position/latitude'
 ORIGIN_LONGITUDE = 'airport/origin/position/longitude'
 DESTINATION_LATITUDE = 'airport/destination/position/latitude'
 DESTINATION_LONGITUDE = 'airport/destination/position/longitude'
+
+MAP_JS_FILENAME = "whats-that-plane-map.js"
+MAP_JS_PATH = f"/local/community/{DOMAIN}/{MAP_JS_FILENAME}"
+
+
+def _url_base(url: str) -> str:
+    return url.split("?", 1)[0]
+
+
+def get_map_js_url() -> str:
+    """Return the card URL with a ?v= hash of its contents.
+
+    Browsers cache /local files, so without a changing URL they keep running an old card
+    after an update until the user hard-refreshes. The hash changes only when the JS does.
+    """
+    source_file = os.path.join(os.path.dirname(__file__), "www", MAP_JS_FILENAME)
+    try:
+        with open(source_file, "rb") as f:
+            version = hashlib.sha256(f.read()).hexdigest()[:8]
+    except OSError as e:
+        _LOGGER.warning(f"Could not read {MAP_JS_FILENAME} to version its URL: {e}")
+        return MAP_JS_PATH
+    return f"{MAP_JS_PATH}?v={version}"
+
 
 def setup_frontend_files(hass: HomeAssistant) -> None:
     source_dir = os.path.join(os.path.dirname(__file__), 'www')
@@ -88,9 +138,18 @@ async def register_lovelace_resource(hass, url):
         _LOGGER.warning("Lovelace resources is None.")
         return
 
-    if any(res["url"] == url for res in resources.async_items()):
-        _LOGGER.info(f"Lovelace resource '{url}' is already registered.")
-        return
+    for res in resources.async_items():
+        if res["url"] == url:
+            _LOGGER.info(f"Lovelace resource '{url}' is already registered.")
+            return
+        if _url_base(res["url"]) == _url_base(url):
+            # Same card, older version: update in place so the card is never loaded twice.
+            _LOGGER.info(f"Updating Lovelace resource {res['url']} -> {url}")
+            try:
+                await resources.async_update_item(res["id"], {"res_type": "module", "url": url})
+            except Exception as e:
+                _LOGGER.error(f"Failed to update Lovelace resource: {e}")
+            return
 
     _LOGGER.info(f"Registering Lovelace resource: {url}")
     try:
@@ -107,11 +166,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.async_add_executor_job(setup_frontend_files, hass)
+    map_js_url = await hass.async_add_executor_job(get_map_js_url)
 
     async def _register_resource(event: Event | None = None) -> None:
-        await register_lovelace_resource(
-            hass, f"/local/community/{DOMAIN}/whats-that-plane-map.js"
-        )
+        await register_lovelace_resource(hass, map_js_url)
         hass.data.pop("whats_that_plane_listener", None)
 
     if hass.state is CoreState.running:
@@ -137,7 +195,7 @@ async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if len(hass.config_entries.async_entries(DOMAIN)) == 1:
         _LOGGER.info("Last entry for What's that plane?! being removed, cleaning up resources.")
-        await async_remove_lovelace_resource(hass, f"/local/community/{DOMAIN}/whats-that-plane-map.js")
+        await async_remove_lovelace_resource(hass, MAP_JS_PATH)
         await hass.async_add_executor_job(remove_frontend_files, hass)
 
     if listener := hass.data.pop("whats_that_plane_listener", None):
@@ -158,7 +216,10 @@ async def async_remove_lovelace_resource(hass: HomeAssistant, url: str):
     lovelace = hass.data.get("lovelace")
     if lovelace and hasattr(lovelace, "resources"):
         resources = lovelace.resources
-        resource_to_remove = next((res for res in resources.async_items() if res["url"] == url), None)
+        # Match on the path alone so any versioned (?v=...) registration is removed.
+        resource_to_remove = next(
+            (res for res in resources.async_items() if _url_base(res["url"]) == _url_base(url)), None
+        )
 
         if resource_to_remove:
             try:
@@ -181,31 +242,79 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
             raise ValueError("Coordinator must be initialized with either an entry or a config dict.")
 
         update_seconds = self._config.get("update_interval", 60)
+        if update_seconds < MIN_UPDATE_INTERVAL_SECONDS:
+            _LOGGER.warning(
+                f"update_interval of {update_seconds}s is below FlightRadar24's rate limit; "
+                f"using {MIN_UPDATE_INTERVAL_SECONDS}s"
+            )
+            update_seconds = MIN_UPDATE_INTERVAL_SECONDS
         self.fr_api = FlightRadar24API()
-        self.scraper = None
+        self._feed_client = APIClient()
         self.tracked_flights = {}
         self.historic_flights = []
+        self._base_interval = timedelta(seconds=update_seconds)
+        self._backoff_level = 0
+        self._last_success = None
+        self._failure_logged = False
 
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(seconds=update_seconds),
+            update_interval=self._base_interval,
         )
 
-    def _get_flight_details_scraper(self, flight_id: str) -> dict:
-        import cloudscraper
-        if self.scraper is None:
-            self.scraper = cloudscraper.create_scraper()
-            self.scraper.get("https://www.flightradar24.com/")
-        
-        url = f"https://data-live.flightradar24.com/clickhandler/?flight={flight_id}"
-        response = self.scraper.get(url, timeout=10)
-        if response.status_code == 403:
-            self.scraper.get("https://www.flightradar24.com/")
-            response = self.scraper.get(url, timeout=10)
-        response.raise_for_status()
-        return response.json()
+    def _fetch_flights(self, bounds: str) -> list:
+        # Deliberately not FlightRadar24API.get_flights(): when an area has no planes in it, FR24
+        # still returns its global full_count, which the library mistakes for a stale server and
+        # retries up to 4 more times. That turned most quiet polls into 5 requests and was the
+        # main cause of the 429s. Same transport and parsing as the library, one request per poll.
+        params = {**dataclasses.asdict(FlightTrackerConfig()), "bounds": bounds}
+        response = self._feed_client.request(
+            Core.real_time_flight_tracker_data_url, params=params, headers=Core.json_headers, timeout=10
+        )
+        content = response.get_json_content()
+        return [
+            Flight(flight_id, flight_info)
+            for flight_id, flight_info in content.items()
+            if flight_id[0].isnumeric()
+        ]
+
+    def _get_flight_details(self, flight) -> dict:
+        # FlightRadarAPI >= 1.6 uses curl_cffi with a Chrome TLS fingerprint, which FR24 accepts.
+        # The cloudscraper workaround from 2.0.2 is no longer needed (tested 2026-12-07: same
+        # success rate, no Cloudflare blocks for either).
+        return self.fr_api.get_flight_details(flight)
+
+    def _on_fetch_success(self) -> None:
+        self._last_success = time.time()
+        if self._backoff_level or self._failure_logged:
+            _LOGGER.info("FlightRadar24 polling recovered, resuming normal update interval")
+        self._backoff_level = 0
+        self._failure_logged = False
+        self.update_interval = self._base_interval
+
+    def _on_fetch_failure(self, err: Exception):
+        if _is_rate_limited(err):
+            self._backoff_level += 1
+            backoff = min(self._base_interval.total_seconds() * (2 ** self._backoff_level), MAX_BACKOFF_SECONDS)
+            self.update_interval = timedelta(seconds=max(backoff, self._base_interval.total_seconds()))
+
+        within_grace = (
+            self.data is not None
+            and self._last_success is not None
+            and time.time() - self._last_success < STALE_DATA_GRACE_SECONDS
+        )
+        if within_grace:
+            if not self._failure_logged:
+                _LOGGER.warning(
+                    f"FlightRadar24 request failed ({err}); keeping last flight data, "
+                    f"next attempt in {int(self.update_interval.total_seconds())}s"
+                )
+                self._failure_logged = True
+            return self.data
+
+        raise UpdateFailed(f"Error communicating with API: {err}")
 
     async def _fetch_planespotters_photo(self, hex_code: str) -> dict:
         if not hex_code:
@@ -299,49 +408,32 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
             _LOGGER.warning(f"Could not fetch or parse Dump1090 data: {e}")
         return all_flights
 
-    async def _get_fr24_details_for_flight(self, flight, data_source, map_by_hex, map_by_callsign):
-        fr24_flight_id = getattr(flight, 'id', None)
-        
-        if data_source == "Dump1090":
-            fr24_flight_id = map_by_hex.get(flight.id)
-            if not fr24_flight_id and getattr(flight, 'callsign', None):
-                fr24_flight_id = map_by_callsign.get(flight.callsign)
-                
-        if fr24_flight_id:
-            try:
-                return await self.hass.async_add_executor_job(self._get_flight_details_scraper, fr24_flight_id)
-            except Exception as e:
-                _LOGGER.warning(f"Could not fetch details for {flight.id} via FR24 id {fr24_flight_id}: {e}")
-                return {}
-        else:
-            _LOGGER.debug(f"Could not find FR24 match for Dump1090 flight {flight.id} ({getattr(flight, 'callsign', '')})")
-            return {}
-
     async def _async_update_data(self):
+        config = self.config
+        data_source = config.get("data_source", "Flightradar24")
+        fr24_flights = []
         try:
-            config = self.config
+            bounds = await self.hass.async_add_executor_job(
+                self.fr_api.get_bounds_by_point, config["latitude"], config["longitude"], config["radius_km"] * 1000
+            )
+            fr24_flights = await self.hass.async_add_executor_job(self._fetch_flights, bounds)
+        except Exception as err:
+            if data_source == "Dump1090":
+                _LOGGER.warning(f"Could not fetch flights from Flightradar24: {err}")
+            else:
+                return self._on_fetch_failure(err)
+        else:
+            self._on_fetch_success()
+
+        try:
             your_latitude = config["latitude"]
             your_longitude = config["longitude"]
-            radius_km = config["radius_km"] * 1000
             minimum_altitude = config.get("filter_flight_altitude_ft_minimum", 0)
             maximum_altitude = config.get("filter_flight_altitude_ft_maximum", 60000)
             hold_seconds = config.get("hold_flight_data_seconds", 0)
             distance_units = config.get("distance_units", "imperial (miles (mi))")
             altitude_units = config.get("altitude_units", "imperial (feet (ft))")
             speed_units = config.get("speed_units", "imperial (miles per hour (mph))")
-            data_source = config.get("data_source", "Flightradar24")
-
-            bounds = await self.hass.async_add_executor_job(
-                self.fr_api.get_bounds_by_point, your_latitude, your_longitude, radius_km
-            )
-
-            fr24_flights = []
-            try:
-                fr24_flights = await self.hass.async_add_executor_job(
-                    self.fr_api.get_flights, None, bounds
-                )
-            except Exception as e:
-                _LOGGER.warning(f"Could not fetch flights from Flightradar24: {e}")
 
             fr24_flight_map_by_hex = {getattr(f, 'icao_24bit', '').lower(): f.id for f in fr24_flights if getattr(f, 'icao_24bit', None) and getattr(f, 'id', None)}
             fr24_flight_map_by_callsign = {f.callsign.strip(): f.id for f in fr24_flights if getattr(f, 'callsign', None) and getattr(f, 'id', None)}
@@ -377,43 +469,51 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                 if self._is_within_fov(flight_bearing, config["facing_direction"], config["fov_cone"]):
                     currently_visible_ids.add(flight_id)
 
-                    if flight_id not in self.tracked_flights:
+                    tracked = self.tracked_flights.get(flight_id)
+                    if tracked is None:
                         _LOGGER.debug(f"New flight in FOV: {flight_id}")
-                        flight_details = await self._get_fr24_details_for_flight(
-                            flight, 
-                            data_source, 
-                            fr24_flight_map_by_hex, 
-                            fr24_flight_map_by_callsign
-                        )
-                        
-                        if config.get("use_planespotters_photos", False):
-                            hex_code = getattr(flight, 'icao_24bit', getattr(flight, 'id', None))
-                            if hex_code:
-                                photo_data = await self._fetch_planespotters_photo(hex_code)
-                                if photo_data.get("link"):
-                                    dpath.util.new(flight_details, 'planespotters/link', photo_data["link"])
-                                    dpath.util.new(flight_details, 'planespotters/photographer', photo_data["photographer"])
-                                    dpath.util.new(flight_details, 'planespotters/page', photo_data["page"])
+                        tracked = {"data": {}, "details_attempts": 0, "details_ok": False, "photo_fetched": False}
+                        self.tracked_flights[flight_id] = tracked
 
-                        self.tracked_flights[flight_id] = {"data": flight_details, "last_fetch": time.time(), "retries": 0}
-                    else:
-                        flight_details = self.tracked_flights[flight_id]["data"]
-                        last_fetch = self.tracked_flights[flight_id].get("last_fetch", 0)
-                        retries = self.tracked_flights[flight_id].get("retries", 0)
-                        
-                        is_missing_data = not dpath.util.get(flight_details, 'airline/name', default=None) or not dpath.util.get(flight_details, 'airport/origin/name', default=None)
-                        if is_missing_data and retries < 3 and (time.time() - last_fetch > 50):
-                            _LOGGER.debug(f"Re-fetching FR24 details for {flight_id} due to missing data")
-                            new_details = await self._get_fr24_details_for_flight(
-                                flight, 
-                                data_source, 
-                                fr24_flight_map_by_hex, 
-                                fr24_flight_map_by_callsign
-                            )
-                            self.tracked_flights[flight_id]["last_fetch"] = time.time()
-                            self.tracked_flights[flight_id]["retries"] = retries + 1
-                            if new_details:
-                                flight_details.update(new_details)
+                    if not tracked.get("details_ok", True) and tracked.get("details_attempts", 0) < DETAILS_MAX_ATTEMPTS:
+                        if data_source == "Dump1090":
+                            matched_fr24_id = fr24_flight_map_by_hex.get(flight.id)
+                            if not matched_fr24_id and getattr(flight, 'callsign', None):
+                                matched_fr24_id = fr24_flight_map_by_callsign.get(flight.callsign)
+                            fr24_flight = fr24_flight_obj_map.get(matched_fr24_id) if matched_fr24_id else None
+                        else:
+                            fr24_flight = flight
+
+                        if fr24_flight is not None:
+                            tracked["details_attempts"] += 1
+                            try:
+                                details = await self.hass.async_add_executor_job(self._get_flight_details, fr24_flight)
+                                # Keep any trail points gathered while details were missing.
+                                if not details.get("trail") and tracked["data"].get("trail"):
+                                    details["trail"] = tracked["data"]["trail"]
+                                if "planespotters" in tracked["data"] and "planespotters" not in details:
+                                    details["planespotters"] = tracked["data"]["planespotters"]
+                                tracked["data"] = details
+                                tracked["details_ok"] = True
+                            except Exception as e:
+                                _LOGGER.warning(
+                                    f"Could not fetch details for {flight_id} "
+                                    f"(attempt {tracked['details_attempts']}/{DETAILS_MAX_ATTEMPTS}): {e}"
+                                )
+                        else:
+                            _LOGGER.debug(f"Could not find FR24 match for Dump1090 flight {flight.id} ({getattr(flight, 'callsign', '')})")
+
+                    flight_details = tracked["data"]
+
+                    if config.get("use_planespotters_photos", False) and not tracked.get("photo_fetched", False):
+                        tracked["photo_fetched"] = True
+                        hex_code = getattr(flight, 'icao_24bit', getattr(flight, 'id', None))
+                        if hex_code:
+                            photo_data = await self._fetch_planespotters_photo(hex_code)
+                            if photo_data.get("link"):
+                                dpath.util.new(flight_details, 'planespotters/link', photo_data["link"])
+                                dpath.util.new(flight_details, 'planespotters/photographer', photo_data["photographer"])
+                                dpath.util.new(flight_details, 'planespotters/page', photo_data["page"])
 
                     flight_details['latitude'] = flight.latitude
                     flight_details['longitude'] = flight.longitude
@@ -451,7 +551,7 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                         "hd": flight.heading,
                         "ts": int(time.time())
                     }
-                    if not flight_details['trail'] or (flight_details['trail'][0]['lat'] != latest_point['lat'] and flight_details['trail'][0]['lng'] != latest_point['lng']):
+                    if not flight_details['trail'] or (flight_details['trail'][0]['lat'] != latest_point['lat'] or flight_details['trail'][0]['lng'] != latest_point['lng']):
                         flight_details['trail'].insert(0, latest_point)
 
                     fr24_id = None
