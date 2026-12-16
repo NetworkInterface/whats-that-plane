@@ -1,5 +1,12 @@
 DOMAIN = "whats_that_plane"
 
+# Dump1090 / readsb / tar1090 aircraft.json dbFlags bitmask
+DB_FLAG_MILITARY = 1
+DB_FLAG_INTERESTING = 2
+DB_FLAG_PIA = 4
+DB_FLAG_LADD = 8
+DB_FLAGS_FR24_BLOCKED = DB_FLAG_PIA | DB_FLAG_LADD
+
 COUNTRY_CODE_MAP = {
     "ABW": "AW",  # Aruba
     "AFG": "AF",  # Afghanistan

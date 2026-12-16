@@ -22,7 +22,7 @@ from FlightRadarAPI.entities.flight import Flight
 from FlightRadarAPI.flight_tracker_config import FlightTrackerConfig
 from FlightRadarAPI.request import APIClient
 from geopy.distance import geodesic
-from .const import DOMAIN
+from .const import DOMAIN, DB_FLAGS_FR24_BLOCKED
 
 @dataclass
 class FlightData:
@@ -36,6 +36,8 @@ class FlightData:
     aircraft_model: str = None
     aircraft_type: str = None
     registration: str = None
+    db_flags: int = 0
+    owner_operator: str = None
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor"]
@@ -392,6 +394,11 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                 except (ValueError, TypeError):
                     alt = 0
                     
+                try:
+                    db_flags = int(ac.get("dbFlags") or 0)
+                except (ValueError, TypeError):
+                    db_flags = 0
+
                 all_flights.append(FlightData(
                     id=ac.get("hex", "").strip().lower(),
                     latitude=ac["lat"],
@@ -402,7 +409,9 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                     callsign=ac.get("flight", "").strip(),
                     aircraft_model=ac.get("desc", "").strip() if ac.get("desc") else None,
                     aircraft_type=ac.get("t", "").strip() if ac.get("t") else None,
-                    registration=ac.get("r", "").strip() if ac.get("r") else None
+                    registration=ac.get("r", "").strip() if ac.get("r") else None,
+                    db_flags=db_flags,
+                    owner_operator=ac.get("ownOp", "").strip() if ac.get("ownOp") else None
                 ))
         except Exception as e:
             _LOGGER.warning(f"Could not fetch or parse Dump1090 data: {e}")
@@ -475,7 +484,12 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                         tracked = {"data": {}, "details_attempts": 0, "details_ok": False, "photo_fetched": False}
                         self.tracked_flights[flight_id] = tracked
 
-                    if not tracked.get("details_ok", True) and tracked.get("details_attempts", 0) < DETAILS_MAX_ATTEMPTS:
+                    flight_db_flags = getattr(flight, 'db_flags', 0) or 0
+                    is_fr24_blocked = bool(flight_db_flags & DB_FLAGS_FR24_BLOCKED)
+
+                    if is_fr24_blocked:
+                        tracked["details_ok"] = True
+                    elif not tracked.get("details_ok", True) and tracked.get("details_attempts", 0) < DETAILS_MAX_ATTEMPTS:
                         if data_source == "Dump1090":
                             matched_fr24_id = fr24_flight_map_by_hex.get(flight.id)
                             if not matched_fr24_id and getattr(flight, 'callsign', None):
@@ -491,8 +505,9 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                                 # Keep any trail points gathered while details were missing.
                                 if not details.get("trail") and tracked["data"].get("trail"):
                                     details["trail"] = tracked["data"]["trail"]
-                                if "planespotters" in tracked["data"] and "planespotters" not in details:
-                                    details["planespotters"] = tracked["data"]["planespotters"]
+                                for key in ("planespotters", "db_flags", "owner_operator"):
+                                    if key in tracked["data"] and key not in details:
+                                        details[key] = tracked["data"][key]
                                 tracked["data"] = details
                                 tracked["details_ok"] = True
                             except Exception as e:
@@ -609,6 +624,13 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                     flight_model = getattr(flight, 'aircraft_model', None)
                     if flight_model and not dpath.util.get(flight_details, 'aircraft/model/text', default=None):
                         dpath.util.new(flight_details, 'aircraft/model/text', flight_model)
+
+                    if flight_db_flags:
+                        flight_details['db_flags'] = flight_db_flags
+
+                    owner_operator = getattr(flight, 'owner_operator', None)
+                    if owner_operator:
+                        flight_details['owner_operator'] = owner_operator
 
                     origin_position = (dpath.util.get(flight_details, ORIGIN_LATITUDE, default=None), dpath.util.get(flight_details, ORIGIN_LONGITUDE, default=None))
                     destination_position = (dpath.util.get(flight_details, DESTINATION_LATITUDE, default=None), dpath.util.get(flight_details, DESTINATION_LONGITUDE, default=None))

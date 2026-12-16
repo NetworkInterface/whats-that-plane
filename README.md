@@ -102,10 +102,10 @@ content: >-
   {% set callsign_display = flight.flight_number if flight.flight_number else (flight.callsign if flight.callsign else flight.flight_id | upper) %}
   {% set link_text = "[**" ~ callsign_display ~ "**]" ~ p1 ~ flight.flightradar_link ~ p2 if flight.flightradar_link else "**" ~ callsign_display ~ "**" %}
 
-  {% if flight.callsign == "Blocked" %}
-  🚫 {{ link_text }}
+  {% if flight.is_blocked or flight.callsign == "Blocked" %}
+  🚫 {{ link_text }}{% if flight.db_flag_labels %} *({{ flight.db_flag_labels | join(', ') }})*{% endif %}{% if flight.owner_operator %} — *{{ flight.owner_operator }}*{% endif %}
   {% else %}
-  ✈️ {% if flight.airline_name %}**{{ flight.airline_name }}** {% endif %}{{ link_text }}
+  ✈️ {% if flight.airline_name %}**{{ flight.airline_name }}** {% elif flight.owner_operator %}**{{ flight.owner_operator }}** {% endif %}{{ link_text }}{% if flight.db_flag_labels %} *({{ flight.db_flag_labels | join(', ') }})*{% endif %}
   {%- if flight.origin_airport_code and flight.destination_airport_code %}
   (**{{ flight.origin_airport_code }} → {{ flight.destination_airport_code }}**)
   {%- endif %}
@@ -215,10 +215,10 @@ content: >-
   {% set callsign_display = flight.flight_number if flight.flight_number else (flight.callsign if flight.callsign else flight.flight_id | upper) %}
   {% set link_text = "[**" ~ callsign_display ~ "**]" ~ p1 ~ flight.flightradar_link ~ p2 if flight.flightradar_link else "**" ~ callsign_display ~ "**" %}
 
-  {% if flight.callsign == "Blocked" %}
-  🚫 {{ link_text }}
+  {% if flight.is_blocked or flight.callsign == "Blocked" %}
+  🚫 {{ link_text }}{% if flight.db_flag_labels %} *({{ flight.db_flag_labels | join(', ') }})*{% endif %}{% if flight.owner_operator %} — *{{ flight.owner_operator }}*{% endif %}{%- if flight.last_seen_time_formatted %} | *{{ flight.last_seen_time_formatted }}*{% endif %}
   {% else %}
-  ✈️ {% if flight.airline_name %}**{{ flight.airline_name }}** {% endif %}{{ link_text }}
+  ✈️ {% if flight.airline_name %}**{{ flight.airline_name }}** {% elif flight.owner_operator %}**{{ flight.owner_operator }}** {% endif %}{{ link_text }}{% if flight.db_flag_labels %} *({{ flight.db_flag_labels | join(', ') }})*{% endif %}
   {%- if flight.origin_airport_code and flight.destination_airport_code %}
   (**{{ flight.origin_airport_code }} → {{ flight.destination_airport_code }}**)
   {%- endif %}

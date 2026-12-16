@@ -6,7 +6,15 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import DOMAIN, COUNTRY_CODE_MAP, TIMEZONE_ABBREVIATION_MAP
+from .const import (
+    DOMAIN,
+    COUNTRY_CODE_MAP,
+    TIMEZONE_ABBREVIATION_MAP,
+    DB_FLAG_MILITARY,
+    DB_FLAG_INTERESTING,
+    DB_FLAG_PIA,
+    DB_FLAG_LADD,
+)
 
 CALLSIGN = 'identification/callsign'
 FLIGHT_NUMBER = 'identification/number/default'
@@ -134,9 +142,11 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
         if not fr24_id and flight_id and len(str(flight_id)) > 6:
             fr24_id = flight_id
 
+        is_callsign_blocked = (callsign or "").strip().lower() == "blocked"
+
         flightradar_link = None
         if fr24_id:
-            if callsign == "Blocked":
+            if is_callsign_blocked:
                 flightradar_link = f"https://www.flightradar24.com/{fr24_id}"
             elif callsign:
                 flightradar_link = f"https://www.flightradar24.com/{callsign}/{fr24_id}"
@@ -200,12 +210,39 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
             else:
                 last_seen_time_formatted = "Just now"
 
+        try:
+            db_flags = int(flight.get("db_flags") or 0)
+        except (ValueError, TypeError):
+            db_flags = 0
+        is_military = bool(db_flags & DB_FLAG_MILITARY)
+        is_interesting = bool(db_flags & DB_FLAG_INTERESTING)
+        is_pia = bool(db_flags & DB_FLAG_PIA)
+        is_ladd = bool(db_flags & DB_FLAG_LADD)
+        db_flag_labels = []
+        if is_military:
+            db_flag_labels.append("Military")
+        if is_interesting:
+            db_flag_labels.append("Interesting")
+        if is_pia:
+            db_flag_labels.append("PIA")
+        if is_ladd:
+            db_flag_labels.append("LADD")
+        is_blocked = is_callsign_blocked or is_ladd or is_pia
+
         return {
             "callsign": callsign,
             "flight_number": flight_number,
             "flight_id": flight_id,
             "flightradar_link": flightradar_link,
             "airline_name": dpath.util.get(flight, AIRLINE_NAME, default=None),
+            "owner_operator": flight.get("owner_operator"),
+            "db_flags": db_flags,
+            "is_military": is_military,
+            "is_interesting": is_interesting,
+            "is_pia": is_pia,
+            "is_ladd": is_ladd,
+            "is_blocked": is_blocked,
+            "db_flag_labels": db_flag_labels,
             "aircraft_model": dpath.util.get(flight, AIRCRAFT_MODEL, default=None),
             "aircraft_type": dpath.util.get(flight, AIRCRAFT_TYPE, default=None),
             "aircraft_registration": dpath.util.get(flight, AIRCRAFT_REGISTRATION, default=None),
