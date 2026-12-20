@@ -1,4 +1,3 @@
-import dpath.util
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from homeassistant.components.sensor import SensorEntity
@@ -6,6 +5,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from .helpers import _get_path
 from .const import (
     DOMAIN,
     COUNTRY_CODE_MAP,
@@ -131,11 +131,11 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
             return None
 
         # Flight information
-        callsign = dpath.util.get(flight, CALLSIGN, default=None) or flight.get('callsign')
-        flight_number = dpath.util.get(flight, FLIGHT_NUMBER, default=None)
-        flight_id = dpath.util.get(flight, FLIGHT_ID, default=None)
-        origin_country_code = dpath.util.get(flight, ORIGIN_COUNTRY_CODE, default=None)
-        destination_country_code = dpath.util.get(flight, DESTINATION_COUNTRY_CODE, default=None)
+        callsign = _get_path(flight, CALLSIGN, default=None) or flight.get('callsign')
+        flight_number = _get_path(flight, FLIGHT_NUMBER, default=None)
+        flight_id = _get_path(flight, FLIGHT_ID, default=None)
+        origin_country_code = _get_path(flight, ORIGIN_COUNTRY_CODE, default=None)
+        destination_country_code = _get_path(flight, DESTINATION_COUNTRY_CODE, default=None)
         origin_2_letter_code = COUNTRY_CODE_MAP.get(origin_country_code, origin_country_code)
         destination_2_letter_code = COUNTRY_CODE_MAP.get(destination_country_code, destination_country_code)
         fr24_id = flight.get('fr24_id')
@@ -156,14 +156,14 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
                 flightradar_link = f"https://www.flightradar24.com/{fr24_id}"
 
         # Flight time data
-        scheduled_departure = dpath.util.get(flight, TIME_SCHEDULED_DEPARTURE, default=None)
-        scheduled_arrival = dpath.util.get(flight, TIME_SCHEDULED_ARRIVAL, default=None)
-        real_departure = dpath.util.get(flight, TIME_REAL_DEPARTURE, default=None)
-        real_arrival = dpath.util.get(flight, TIME_REAL_ARRIVAL, default=None)
-        estimated_departure = dpath.util.get(flight, TIME_ESTIMATED_DEPARTURE, default=None)
-        estimated_arrival = dpath.util.get(flight, TIME_ESTIMATED_ARRIVAL, default=None)
-        origin_timezone_name = dpath.util.get(flight, ORIGIN_TIMEZONE_NAME, default=None)
-        destination_timezone_name = dpath.util.get(flight, DESTINATION_TIMEZONE_NAME, default=None)
+        scheduled_departure = _get_path(flight, TIME_SCHEDULED_DEPARTURE, default=None)
+        scheduled_arrival = _get_path(flight, TIME_SCHEDULED_ARRIVAL, default=None)
+        real_departure = _get_path(flight, TIME_REAL_DEPARTURE, default=None)
+        real_arrival = _get_path(flight, TIME_REAL_ARRIVAL, default=None)
+        estimated_departure = _get_path(flight, TIME_ESTIMATED_DEPARTURE, default=None)
+        estimated_arrival = _get_path(flight, TIME_ESTIMATED_ARRIVAL, default=None)
+        origin_timezone_name = _get_path(flight, ORIGIN_TIMEZONE_NAME, default=None)
+        destination_timezone_name = _get_path(flight, DESTINATION_TIMEZONE_NAME, default=None)
 
         # Calculate delays
         departure_delay_mins = None
@@ -234,7 +234,7 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
             "flight_number": flight_number,
             "flight_id": flight_id,
             "flightradar_link": flightradar_link,
-            "airline_name": dpath.util.get(flight, AIRLINE_NAME, default=None),
+            "airline_name": _get_path(flight, AIRLINE_NAME, default=None),
             "owner_operator": flight.get("owner_operator"),
             "db_flags": db_flags,
             "is_military": is_military,
@@ -243,17 +243,17 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
             "is_ladd": is_ladd,
             "is_blocked": is_blocked,
             "db_flag_labels": db_flag_labels,
-            "aircraft_model": dpath.util.get(flight, AIRCRAFT_MODEL, default=None),
-            "aircraft_type": dpath.util.get(flight, AIRCRAFT_TYPE, default=None),
-            "aircraft_registration": dpath.util.get(flight, AIRCRAFT_REGISTRATION, default=None),
-            "large_aircraft_image_link": dpath.util.get(flight, LARGE_AIRCRAFT_IMAGE, default=None),
-            "medium_aircraft_image_link": dpath.util.get(flight, MEDIUM_AIRCRAFT_IMAGE, default=None),
-            "small_aircraft_image_link": dpath.util.get(flight, SMALL_AIRCRAFT_IMAGE, default=None),
-            "thumbnail_aircraft_image_link": dpath.util.get(flight, THUMBNAIL_AIRCRAFT_IMAGE, default=None),
+            "aircraft_model": _get_path(flight, AIRCRAFT_MODEL, default=None),
+            "aircraft_type": _get_path(flight, AIRCRAFT_TYPE, default=None),
+            "aircraft_registration": _get_path(flight, AIRCRAFT_REGISTRATION, default=None),
+            "large_aircraft_image_link": _get_path(flight, LARGE_AIRCRAFT_IMAGE, default=None),
+            "medium_aircraft_image_link": _get_path(flight, MEDIUM_AIRCRAFT_IMAGE, default=None),
+            "small_aircraft_image_link": _get_path(flight, SMALL_AIRCRAFT_IMAGE, default=None),
+            "thumbnail_aircraft_image_link": _get_path(flight, THUMBNAIL_AIRCRAFT_IMAGE, default=None),
             
-            "planespotters_photo_link": dpath.util.get(flight, 'planespotters/link', default=None),
-            "planespotters_photographer": dpath.util.get(flight, 'planespotters/photographer', default=None),
-            "planespotters_photo_page": dpath.util.get(flight, 'planespotters/page', default=None),
+            "planespotters_photo_link": _get_path(flight, 'planespotters/link', default=None),
+            "planespotters_photographer": _get_path(flight, 'planespotters/photographer', default=None),
+            "planespotters_photo_page": _get_path(flight, 'planespotters/page', default=None),
 
             "latitude": flight.get(LATITUDE),
             "longitude": flight.get(LONGITUDE),
@@ -267,25 +267,25 @@ class WhatsThatPlaneSensor(CoordinatorEntity, SensorEntity):
             "total_flight_time_formatted": total_flight_time_formatted,
             "trail": flight.get("trail", []),
 
-            "origin_city": dpath.util.get(flight, ORIGIN_CITY, default=None),
-            "origin_country": dpath.util.get(flight, ORIGIN_COUNTRY, default=None),
+            "origin_city": _get_path(flight, ORIGIN_CITY, default=None),
+            "origin_country": _get_path(flight, ORIGIN_COUNTRY, default=None),
             "origin_country_code": origin_country_code,
-            "origin_country_code_long": dpath.util.get(flight, ORIGIN_COUNTRY_CODELONG, default=None),
+            "origin_country_code_long": _get_path(flight, ORIGIN_COUNTRY_CODELONG, default=None),
             "origin_flag_emoji": self._code_to_flag_emoji(origin_2_letter_code),
-            "origin_airport_name": dpath.util.get(flight, ORIGIN_AIRPORT_NAME, default=None),
-            "origin_airport_code": dpath.util.get(flight, ORIGIN_AIRPORT_CODE, default=None),
-            "origin_latitude": dpath.util.get(flight, ORIGIN_LATITUDE, default=None),
-            "origin_longitude": dpath.util.get(flight, ORIGIN_LONGITUDE, default=None),
+            "origin_airport_name": _get_path(flight, ORIGIN_AIRPORT_NAME, default=None),
+            "origin_airport_code": _get_path(flight, ORIGIN_AIRPORT_CODE, default=None),
+            "origin_latitude": _get_path(flight, ORIGIN_LATITUDE, default=None),
+            "origin_longitude": _get_path(flight, ORIGIN_LONGITUDE, default=None),
 
-            "destination_city": dpath.util.get(flight, DESTINATION_CITY, default=None),
-            "destination_country": dpath.util.get(flight, DESTINATION_COUNTRY, default=None),
+            "destination_city": _get_path(flight, DESTINATION_CITY, default=None),
+            "destination_country": _get_path(flight, DESTINATION_COUNTRY, default=None),
             "destination_country_code": destination_country_code,
-            "destination_country_code_long": dpath.util.get(flight, DESTINATION_COUNTRY_CODELONG, default=None),
+            "destination_country_code_long": _get_path(flight, DESTINATION_COUNTRY_CODELONG, default=None),
             "destination_flag_emoji": self._code_to_flag_emoji(destination_2_letter_code),
-            "destination_airport_name": dpath.util.get(flight, DESTINATION_AIRPORT_NAME, default=None),
-            "destination_airport_code": dpath.util.get(flight, DESTINATION_AIRPORT_CODE, default=None),
-            "destination_latitude": dpath.util.get(flight, DESTINATION_LATITUDE, default=None),
-            "destination_longitude": dpath.util.get(flight, DESTINATION_LONGITUDE, default=None),
+            "destination_airport_name": _get_path(flight, DESTINATION_AIRPORT_NAME, default=None),
+            "destination_airport_code": _get_path(flight, DESTINATION_AIRPORT_CODE, default=None),
+            "destination_latitude": _get_path(flight, DESTINATION_LATITUDE, default=None),
+            "destination_longitude": _get_path(flight, DESTINATION_LONGITUDE, default=None),
 
             "scheduled_departure_time_local": self._format_time_local(scheduled_departure, origin_timezone_name),
             "estimated_departure_time_local": self._format_time_local(estimated_departure, origin_timezone_name),

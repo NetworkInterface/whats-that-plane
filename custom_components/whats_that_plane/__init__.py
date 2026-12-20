@@ -8,7 +8,6 @@ import math
 import re
 import time
 import aiohttp
-import dpath.util
 from datetime import timedelta
 from dataclasses import dataclass
 from homeassistant.config_entries import ConfigEntry
@@ -22,6 +21,7 @@ from FlightRadarAPI.entities.flight import Flight
 from FlightRadarAPI.flight_tracker_config import FlightTrackerConfig
 from FlightRadarAPI.request import APIClient
 from geopy.distance import geodesic
+from .helpers import _get_path, _set_path
 from .const import DOMAIN, DB_FLAGS_FR24_BLOCKED
 
 @dataclass
@@ -465,17 +465,18 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                 if flight.latitude is None or flight.longitude is None:
                     continue
 
-                flight_distance_km = geodesic((your_latitude, your_longitude), (flight.latitude, flight.longitude)).km
-                if flight_distance_km > config["radius_km"]:
-                    continue
-
                 flight_altitude_for_filter = flight.altitude if flight.altitude is not None else 0
                 if not (minimum_altitude <= flight_altitude_for_filter <= maximum_altitude):
                     continue
 
                 flight_bearing = self._calculate_bearing(your_latitude, your_longitude, flight.latitude, flight.longitude)
 
-                if self._is_within_fov(flight_bearing, config["facing_direction"], config["fov_cone"]):
+                if not self._is_within_fov(flight_bearing, config["facing_direction"], config["fov_cone"]):
+                    continue
+
+                # Checked last: geodesic() costs far more than the altitude and bearing checks above.
+                flight_distance_km = geodesic((your_latitude, your_longitude), (flight.latitude, flight.longitude)).km
+                if flight_distance_km <= config["radius_km"]:
                     currently_visible_ids.add(flight_id)
 
                     tracked = self.tracked_flights.get(flight_id)
@@ -526,9 +527,9 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                         if hex_code:
                             photo_data = await self._fetch_planespotters_photo(hex_code)
                             if photo_data.get("link"):
-                                dpath.util.new(flight_details, 'planespotters/link', photo_data["link"])
-                                dpath.util.new(flight_details, 'planespotters/photographer', photo_data["photographer"])
-                                dpath.util.new(flight_details, 'planespotters/page', photo_data["page"])
+                                _set_path(flight_details, 'planespotters/link', photo_data["link"])
+                                _set_path(flight_details, 'planespotters/photographer', photo_data["photographer"])
+                                _set_path(flight_details, 'planespotters/page', photo_data["page"])
 
                     flight_details['latitude'] = flight.latitude
                     flight_details['longitude'] = flight.longitude
@@ -581,49 +582,53 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                         fr24_id = flight.id
 
                     if fr24_id:
-                        dpath.util.new(flight_details, 'fr24_id', fr24_id)
+                        _set_path(flight_details, 'fr24_id', fr24_id)
                         
                         fr24_obj = fr24_flight_obj_map.get(fr24_id)
                         if fr24_obj:
                             origin_iata = getattr(fr24_obj, 'origin_airport_iata', None)
-                            if origin_iata and origin_iata != 'N/A' and not dpath.util.get(flight_details, 'airport/origin/code/iata', default=None):
-                                dpath.util.new(flight_details, 'airport/origin/code/iata', origin_iata)
+                            if origin_iata and origin_iata != 'N/A' and not _get_path(flight_details, 'airport/origin/code/iata', default=None):
+                                _set_path(flight_details, 'airport/origin/code/iata', origin_iata)
                                 
                             dest_iata = getattr(fr24_obj, 'destination_airport_iata', None)
-                            if dest_iata and dest_iata != 'N/A' and not dpath.util.get(flight_details, 'airport/destination/code/iata', default=None):
-                                dpath.util.new(flight_details, 'airport/destination/code/iata', dest_iata)
+                            if dest_iata and dest_iata != 'N/A' and not _get_path(flight_details, 'airport/destination/code/iata', default=None):
+                                _set_path(flight_details, 'airport/destination/code/iata', dest_iata)
                                 
                             airline = getattr(fr24_obj, 'airline_icao', None) or getattr(fr24_obj, 'airline_iata', None)
-                            if airline and airline != 'N/A' and not dpath.util.get(flight_details, 'airline/name', default=None):
-                                dpath.util.new(flight_details, 'airline/name', airline)
+                            if airline and airline != 'N/A' and not _get_path(flight_details, 'airline/name', default=None):
+                                _set_path(flight_details, 'airline/name', airline)
                                 
                             number = getattr(fr24_obj, 'number', None)
-                            if number and number != 'N/A' and not dpath.util.get(flight_details, 'identification/number/default', default=None):
-                                dpath.util.new(flight_details, 'identification/number/default', number)
+                            if number and number != 'N/A' and not _get_path(flight_details, 'identification/number/default', default=None):
+                                _set_path(flight_details, 'identification/number/default', number)
                                 
                             ac_code = getattr(fr24_obj, 'aircraft_code', None)
-                            if ac_code and ac_code != 'N/A' and not dpath.util.get(flight_details, 'aircraft/model/code', default=None):
-                                dpath.util.new(flight_details, 'aircraft/model/code', ac_code)
+                            if ac_code and ac_code != 'N/A' and not _get_path(flight_details, 'aircraft/model/code', default=None):
+                                _set_path(flight_details, 'aircraft/model/code', ac_code)
                                 
                             reg = getattr(fr24_obj, 'registration', None)
-                            if reg and reg != 'N/A' and not dpath.util.get(flight_details, 'aircraft/registration', default=None):
-                                dpath.util.new(flight_details, 'aircraft/registration', reg)
+                            if reg and reg != 'N/A' and not _get_path(flight_details, 'aircraft/registration', default=None):
+                                _set_path(flight_details, 'aircraft/registration', reg)
 
-                    dpath.util.new(flight_details, 'identification/id', flight.id)
+                    identification = flight_details.get("identification")
+                    if not isinstance(identification, dict):
+                        identification = {}
+                        flight_details["identification"] = identification
+                    identification["id"] = flight.id
                     if flight.callsign:
-                        dpath.util.new(flight_details, 'identification/callsign', flight.callsign)
+                        identification["callsign"] = flight.callsign
 
                     flight_type = getattr(flight, 'aircraft_type', None) or getattr(flight, 'aircraft_code', None)
-                    if flight_type and not dpath.util.get(flight_details, 'aircraft/model/code', default=None):
-                        dpath.util.new(flight_details, 'aircraft/model/code', flight_type)
+                    if flight_type and not _get_path(flight_details, 'aircraft/model/code', default=None):
+                        _set_path(flight_details, 'aircraft/model/code', flight_type)
 
                     flight_reg = getattr(flight, 'registration', None)
-                    if flight_reg and not dpath.util.get(flight_details, 'aircraft/registration', default=None):
-                        dpath.util.new(flight_details, 'aircraft/registration', flight_reg)
+                    if flight_reg and not _get_path(flight_details, 'aircraft/registration', default=None):
+                        _set_path(flight_details, 'aircraft/registration', flight_reg)
 
                     flight_model = getattr(flight, 'aircraft_model', None)
-                    if flight_model and not dpath.util.get(flight_details, 'aircraft/model/text', default=None):
-                        dpath.util.new(flight_details, 'aircraft/model/text', flight_model)
+                    if flight_model and not _get_path(flight_details, 'aircraft/model/text', default=None):
+                        _set_path(flight_details, 'aircraft/model/text', flight_model)
 
                     if flight_db_flags:
                         flight_details['db_flags'] = flight_db_flags
@@ -632,8 +637,8 @@ class WhatsThatPlaneCoordinator(DataUpdateCoordinator):
                     if owner_operator:
                         flight_details['owner_operator'] = owner_operator
 
-                    origin_position = (dpath.util.get(flight_details, ORIGIN_LATITUDE, default=None), dpath.util.get(flight_details, ORIGIN_LONGITUDE, default=None))
-                    destination_position = (dpath.util.get(flight_details, DESTINATION_LATITUDE, default=None), dpath.util.get(flight_details, DESTINATION_LONGITUDE, default=None))
+                    origin_position = (_get_path(flight_details, ORIGIN_LATITUDE, default=None), _get_path(flight_details, ORIGIN_LONGITUDE, default=None))
+                    destination_position = (_get_path(flight_details, DESTINATION_LATITUDE, default=None), _get_path(flight_details, DESTINATION_LONGITUDE, default=None))
                     current_position = (flight.latitude, flight.longitude)
 
                     total_distance, distance_traveled, progress_percent = 0, 0, 0
